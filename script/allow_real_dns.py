@@ -1,6 +1,7 @@
 """Pytest plugin allowing live OpenRouter calls from inside the HA test harness.
 
 Since Home Assistant 2026.5.0, `pytest_homeassistant_custom_component`'s
+(renamed to `pytest_homeassistant` in 2026.12)
 `pytest_runtest_setup` locks the network down twice over:
 
   1. `socket.getaddrinfo` / `gethostbyname` / `gethostbyname_ex` are patched to
@@ -38,7 +39,11 @@ from typing import Any
 
 import pytest
 import pytest_socket
-from pytest_homeassistant_custom_component import plugins as _phcc_plugins
+
+try:
+    from pytest_homeassistant import plugins as _phcc_plugins
+except ImportError:  # Home Assistant < 2026.12
+    from pytest_homeassistant_custom_component import plugins as _phcc_plugins
 
 _SAVED: tuple[Any, Any, Any] | None = None
 
