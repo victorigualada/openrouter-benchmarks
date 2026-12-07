@@ -1,0 +1,127 @@
+---
+# Temporary: end-to-end check of the benchmark pipeline on this branch.
+# Same setup and collection steps as benchmarks-from-issue.yaml, but nothing
+# is pushed: no model commit, no results branch, no PR. Remove before merging.
+name: Smoke benchmark (temporary)
+
+on:
+  push:
+    branches:
+      - claude/project-thread-hjhipg
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.14"
+  DATASETS_REPO: victorigualada/home-assistant-datasets
+  DATASETS_DIR: home-assistant-datasets
+  MODEL_SLUG: qwen/qwen4-35b-a3b
+  MODEL_ID: qwen4-35b-a3b
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dataset: assist
+            collect_script: eval_collect_assist.sh
+            metrics_script: eval_metrics_assist.sh
+          - dataset: assist-mini
+            collect_script: eval_collect_assist.sh
+            metrics_script: eval_metrics_assist.sh
+          - dataset: questions
+            collect_script: eval_collect_assist.sh
+            metrics_script: eval_metrics_assist.sh
+          - dataset: automations
+            collect_script: eval_collect_automations.sh
+            metrics_script: eval_metrics_automations.sh
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          path: benchmarks-repo
+          persist-credentials: false
+
+      - name: Checkout home-assistant-datasets
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.DATASETS_REPO }}
+          path: ${{ env.DATASETS_DIR }}
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: |
+            ${{ env.DATASETS_DIR }}/requirements_dev.txt
+            ${{ env.DATASETS_DIR }}/requirements_eval.txt
+          activate-environment: true
+
+      - name: Install dependencies
+        working-directory: ${{ env.DATASETS_DIR }}
+        run: |
+          set -euo pipefail
+          uv pip install -r requirements_dev.txt --prerelease=allow
+          uv pip install -r requirements_eval.txt --prerelease=allow
+          OPEN_ROUTER_REQ="$(python -c 'import importlib.util, json, pathlib; d = pathlib.Path(importlib.util.find_spec("homeassistant").origin).parent / "components" / "open_router"; print(next(r for r in json.loads((d / "manifest.json").read_text())["requirements"] if r.startswith("python-open-router")))')"
+          echo "Installing ${OPEN_ROUTER_REQ}"
+          uv pip install "${OPEN_ROUTER_REQ}"
+          uv pip list | grep -i -E "^(homeassistant|pytest-homeassistant|python-open-router|synthetic-home) "
+
+      - name: Prepare allenporter/home-assistant-synthetic-home
+        uses: actions/checkout@v4
+        with:
+          repository: allenporter/home-assistant-synthetic-home
+          path: home-assistant-synthetic-home
+          sparse-checkout: |
+            custom_components
+
+      - name: Expose synthetic-home at /workspaces
+        run: |
+          sudo mkdir -p /workspaces
+          sudo ln -s "${GITHUB_WORKSPACE}/home-assistant-synthetic-home" /workspaces/home-assistant-synthetic-home
+
+      - name: Write secrets file for !secret
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          printf 'openrouter_api_key: "%s"' "$OPENROUTER_API_KEY" > "${RUNNER_TEMP}/secrets.yaml"
+
+      - name: Generate model YAML from OpenRouter
+        run: |
+          set -euo pipefail
+          python3 benchmarks-repo/script/openrouter_fetch_model.py \
+            --models-dir "${GITHUB_WORKSPACE}/${DATASETS_DIR}/models" "${MODEL_SLUG}"
+          cat "${DATASETS_DIR}/models/${MODEL_ID}.yaml"
+
+      - name: Run collection (${{ matrix.dataset }})
+        env:
+          SECRETS_FILE: ${{ runner.temp }}/secrets.yaml
+          MODEL: ${{ env.MODEL_ID }}
+          DATASET_NAME: ${{ matrix.dataset }}
+          PYTHONPATH: ${{ github.workspace }}/benchmarks-repo/script
+          PYTEST_ADDOPTS: -p allow_real_dns
+        working-directory: ${{ env.DATASETS_DIR }}
+        run: bash ./script/${{ matrix.collect_script }}
+
+      - name: Run metrics (${{ matrix.dataset }})
+        env:
+          SECRETS_FILE: ${{ runner.temp }}/secrets.yaml
+          DATASET_NAME: ${{ matrix.dataset }}
+          PYTHONPATH: ${{ github.workspace }}/benchmarks-repo/script
+          PYTEST_ADDOPTS: -p allow_real_dns
+        working-directory: ${{ env.DATASETS_DIR }}
+        run: bash ./script/${{ matrix.metrics_script }}
+
+      - name: Show reports
+        if: always()
+        working-directory: ${{ env.DATASETS_DIR }}
+        run: |
+          find reports -newer requirements_dev.txt -name "*.yaml" -path "*${MODEL_ID}*" | head -20
+          find reports -newer requirements_dev.txt -name "reports.yaml" | head -5 | xargs -r head -40
