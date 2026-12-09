@@ -43,11 +43,6 @@ DEFAULT_RPM = 250
 
 
 # type: ignore[name-defined]
-# OpenRouter config entry schema version in the Home Assistant release the
-# benchmarks run against (homeassistant/components/open_router/config_flow.py).
-OPEN_ROUTER_CONFIG_ENTRY_MINOR_VERSION = 4
-
-
 def _die(message: str, *, exit_code: int = 2) -> None:
     print(message, file=sys.stderr)
     raise SystemExit(exit_code)
@@ -216,27 +211,12 @@ def _build_model_yaml(
 
     in_cost, out_cost = _extract_cost_per_million_tokens(pricing)
 
-    architecture = model_entry.get("architecture")
-    raw_modalities = (
-        architecture.get("output_modalities") if isinstance(architecture, dict) else None
-    )
-    output_modalities = (
-        [str(m) for m in raw_modalities] if isinstance(raw_modalities, list) else []
-    )
-
     # Model config schema used by `home-assistant-datasets` when running pytest:
     # - `config_entry_data` provisions the OpenRouter integration config entry
     # - `subentries_data` provisions the OpenRouter conversation + ai_task entities
     #
     # This is required on newer Home Assistant versions, where OpenRouter agents
     # are configured via config subentries (not config entry options).
-    #
-    # `minor_version` is set to the current OpenRouter config entry schema so HA
-    # does not run its migrations at setup. Migration to 1.4 fetches the model
-    # list through HA's aiohttp session, which fails inside the test harness
-    # ("attached to a different loop") and leaves the entry in MIGRATION_ERROR.
-    # The subentries therefore carry the fields those migrations would add:
-    # `web_search` (1.3) and, for ai_task, `output_modalities` (1.4).
     lines: list[str] = [
         "---",
         f"model_id: {model_id}",
@@ -251,21 +231,17 @@ def _build_model_yaml(
         f"  - https://openrouter.ai/{model_slug}",
         "config_entry_data:",
         "  api_key: !secret openrouter_api_key",
-        f"minor_version: {OPEN_ROUTER_CONFIG_ENTRY_MINOR_VERSION}",
         "subentries_data:",
         "  - subentry_type: conversation",
         "    title: Mock Title",
         "    data:",
         f"      model: {model_slug}",
         "      llm_hass_api: assist",
-        "      web_search: \"off\"",
         "  - subentry_type: ai_task_data",
         "    title: Mock Title",
         "    data:",
         f"      model: {model_slug}",
         "      llm_hass_api: assist",
-        "      web_search: \"off\"",
-        f"      output_modalities: {json.dumps(output_modalities)}",
         f"rpm: {DEFAULT_RPM}",
     ]
 
