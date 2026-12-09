@@ -192,6 +192,10 @@ jobs:
           
           uv pip install -r requirements_dev.txt --prerelease=allow
           uv pip install -r requirements_eval.txt --prerelease=allow
+          # The datasets eval scripts read the HA version with `pip freeze`. uv venvs
+          # ship without pip, so that would hit the system pip, return an empty version
+          # and write reports to reports/<dataset>/ instead of reports/<dataset>/<version>/.
+          uv pip install pip
 
       - name: Ensure OpenRouter integration deps present
         working-directory: ${{ env.DATASETS_DIR }}
@@ -312,6 +316,10 @@ jobs:
 
           uv pip install -r requirements_dev.txt --prerelease=allow
           uv pip install -r requirements_eval.txt --prerelease=allow
+          # The datasets eval scripts read the HA version with `pip freeze`. uv venvs
+          # ship without pip, so that would hit the system pip, return an empty version
+          # and write reports to reports/<dataset>/ instead of reports/<dataset>/<version>/.
+          uv pip install pip
           # Install the python-open-router version pinned by the installed HA's open_router manifest
           OPEN_ROUTER_REQ="$(python -c 'import importlib.util, json, pathlib; d = pathlib.Path(importlib.util.find_spec("homeassistant").origin).parent / "components" / "open_router"; print(next(r for r in json.loads((d / "manifest.json").read_text())["requirements"] if r.startswith("python-open-router")))')"
           echo "Installing ${OPEN_ROUTER_REQ}"
@@ -435,6 +443,10 @@ jobs:
           
           uv pip install -r requirements_dev.txt --prerelease=allow
           uv pip install -r requirements_eval.txt --prerelease=allow
+          # The datasets eval scripts read the HA version with `pip freeze`. uv venvs
+          # ship without pip, so that would hit the system pip, return an empty version
+          # and write reports to reports/<dataset>/ instead of reports/<dataset>/<version>/.
+          uv pip install pip
 
       - name: Write secrets file for !secret
         if: needs.collect-metrics.result == 'success'
