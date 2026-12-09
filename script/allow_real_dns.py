@@ -78,3 +78,17 @@ def pytest_runtest_teardown() -> None:
     if _SAVED is not None:
         socket.getaddrinfo, socket.gethostbyname, socket.gethostbyname_ex = _SAVED
         _SAVED = None
+
+
+@pytest.fixture(autouse=True)
+def _real_aiohttp_resolver(disable_mock_zeroconf_resolver: None) -> None:
+    """Let HA's aiohttp session build its own DNS resolver for each test.
+
+    pytest-homeassistant patches `aiohttp_client._async_make_resolver` to
+    return one `AsyncResolver` created in its session-scoped event loop. Tests
+    here run in a function-scoped loop, so any real lookup through
+    `async_get_clientsession(hass)` fails with "got Future ... attached to a
+    different loop". HA's own tests never notice because they mock every HTTP
+    call. Requesting `disable_mock_zeroconf_resolver` stops that patch for the
+    test, so HA creates a resolver bound to the test's loop.
+    """
